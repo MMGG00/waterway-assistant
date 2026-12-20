@@ -4,6 +4,7 @@ from pathlib import Path
 import anthropic
 import psycopg
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 client = anthropic.Anthropic()
@@ -72,6 +73,11 @@ class Question(BaseModel):
     text: str
 
 
+@app.get("/")
+def page():
+    return FileResponse("app/chat.html")
+
+
 @app.post("/ask")
 def ask(question: Question):
     messages = [{"role": "user", "content": question.text}]
@@ -92,6 +98,7 @@ def ask(question: Question):
         for block in response.content:
             if block.type == "tool_use" and block.name == "price":
                 result = price(block.input["package"], block.input["plan"])
+                print("price tool:", block.input, "->", result)
                 results.append({"type": "tool_result", "tool_use_id": block.id, "content": str(result)})
         messages.append({"role": "user", "content": results})
 
