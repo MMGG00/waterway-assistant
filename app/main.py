@@ -3,12 +3,13 @@ from pathlib import Path
 
 import anthropic
 import psycopg
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 client = anthropic.Anthropic()
 DATABASE_URL = os.environ["DATABASE_URL"]
+DAILY_LIMIT = 30
 
 info = Path("app/knowledge.md").read_text()
 
@@ -65,6 +66,7 @@ PRICE_TOOL = {
 
 with psycopg.connect(DATABASE_URL) as conn:
     conn.execute("CREATE TABLE IF NOT EXISTS chats (id SERIAL PRIMARY KEY, question TEXT, answer TEXT)")
+    conn.execute("ALTER TABLE chats ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now()")
 
 app = FastAPI()
 
@@ -81,6 +83,13 @@ def page():
 
 @app.post("/ask")
 def ask(question: Question):
+    if len(question.text) > 500 or len(question.history) > 20:
+        raise HTTPException(400, "Question or chat is too long")
+    with psycopg.connect(DATABASE_URL) as conn:
+        today = conn.execute("SELECT COUNT(*) FROM chats WHERE created_at > now() - interval '1 day'").fetchone()[0]
+    if today >= DAILY_LIMIT:
+        raise HTTPException(429, "The demo has hit its daily limit. Please try again tomorrow.")
+
     messages = question.history + [{"role": "user", "content": question.text}]
 
     while True:

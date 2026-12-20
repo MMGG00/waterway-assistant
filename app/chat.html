@@ -55,6 +55,11 @@ form.addEventListener("submit", async (event) => {
       body: JSON.stringify({ text: text, history: history }),
     });
     const data = await response.json();
+    if (!response.ok) {
+      show(data.detail, "a");
+      send.disabled = false;
+      return;
+    }
     show(data.answer, "a");
     history.push({ role: "user", content: text }, { role: "assistant", content: data.answer });
   } catch (error) {
