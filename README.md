@@ -2,7 +2,7 @@
 
 Answers customer questions at a car wash register. A FastAPI app sends the question to Claude along with the wash's packages and rules, and saves every question and answer in Postgres (Neon) so I can find what the knowledge file is missing.
 
-**Live demo:** <https://carwash-assistant.cloud.run.run.app link> (if nobody has used it in a while, the first load can take a few seconds)
+**Live demo:** <https://carwash-assistant.cloud.run link> (if nobody has used it in a while, the first load can take a few seconds)
 
 Personal project, not affiliated with Waterway.
 
