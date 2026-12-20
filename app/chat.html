@@ -32,6 +32,7 @@ const chat = document.getElementById("chat");
 const form = document.getElementById("form");
 const box = document.getElementById("question");
 const send = document.getElementById("send");
+let history = [];
 
 function show(text, kind) {
   const bubble = document.createElement("div");
@@ -51,10 +52,11 @@ form.addEventListener("submit", async (event) => {
     const response = await fetch("/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: text }),
+      body: JSON.stringify({ text: text, history: history }),
     });
     const data = await response.json();
     show(data.answer, "a");
+    history.push({ role: "user", content: text }, { role: "assistant", content: data.answer });
   } catch (error) {
     show("Something went wrong. Check the terminal.", "a");
   }

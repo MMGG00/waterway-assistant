@@ -71,6 +71,7 @@ app = FastAPI()
 
 class Question(BaseModel):
     text: str
+    history: list[dict] = []
 
 
 @app.get("/")
@@ -80,7 +81,7 @@ def page():
 
 @app.post("/ask")
 def ask(question: Question):
-    messages = [{"role": "user", "content": question.text}]
+    messages = question.history + [{"role": "user", "content": question.text}]
 
     while True:
         response = client.messages.create(
