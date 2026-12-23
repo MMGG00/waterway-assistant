@@ -1,13 +1,17 @@
 import os
+import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import anthropic
 import psycopg
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
 from pydantic import BaseModel
 
-client = anthropic.Anthropic()
+client = anthropic.AsyncAnthropic()
 DATABASE_URL = os.environ["DATABASE_URL"]
 DAILY_LIMIT = 30
 
@@ -22,53 +26,38 @@ Keep answers to one or two short sentences, in plain text with no formatting.
 {info}
 </info>"""
 
-PRICES = {
-    "Express Clean": (11, 25),
-    "Hot Wax Express": (17, 35),
-    "Ceramic Express": (25, 45),
-    "Interior Clean": (30, 55),
-    "The Whole Thing": (45, 75),
-}
-
-
-def price(package, plan):
-    single, monthly = PRICES[package]
-    if plan == "single":
-        return single
-    if plan == "monthly":
-        return monthly
-    if plan == "yearly":
-        return monthly * 10
-    if plan == "gift 1 month":
-        return monthly
-    if plan == "gift 3 months":
-        return monthly * 3
-
-
-PRICE_TOOL = {
-    "name": "price",
-    "description": "Get the exact price of a wash package for a plan. Use this for every price instead of doing math yourself.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "package": {
-                "type": "string",
-                "enum": ["Express Clean", "Hot Wax Express", "Ceramic Express", "Interior Clean", "The Whole Thing"],
-            },
-            "plan": {
-                "type": "string",
-                "enum": ["single", "monthly", "yearly", "gift 1 month", "gift 3 months"],
-            },
-        },
-        "required": ["package", "plan"],
-    },
-}
+server = StdioServerParameters(
+    command=sys.executable,
+    args=["server.py"],
+    env={"DATABASE_URL": DATABASE_URL},
+)
 
 with psycopg.connect(DATABASE_URL) as conn:
     conn.execute("CREATE TABLE IF NOT EXISTS chats (id SERIAL PRIMARY KEY, question TEXT, answer TEXT)")
     conn.execute("ALTER TABLE chats ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now()")
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(app):
+    async with stdio_client(server) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            result = await session.list_tools()
+            tools = []
+            for tool in result.tools:
+                # most_asked shows other people's questions, so the public app doesn't get it
+                if tool.name == "price":
+                    tools.append({
+                        "name": tool.name,
+                        "description": tool.description,
+                        "input_schema": tool.input_schema,
+                    })
+            app.state.session = session
+            app.state.tools = tools
+            yield
+
+
+app = FastAPI(lifespan=lifespan)
 
 
 class Question(BaseModel):
@@ -82,7 +71,7 @@ def page():
 
 
 @app.post("/ask")
-def ask(question: Question):
+async def ask(question: Question):
     if len(question.text) > 500 or len(question.history) > 20:
         raise HTTPException(400, "Question or chat is too long")
     with psycopg.connect(DATABASE_URL) as conn:
@@ -93,11 +82,11 @@ def ask(question: Question):
     messages = question.history + [{"role": "user", "content": question.text}]
 
     while True:
-        response = client.messages.create(
+        response = await client.messages.create(
             model="claude-opus-5-5",
             max_tokens=16000,
             system=system_prompt,
-            tools=[PRICE_TOOL],
+            tools=app.state.tools,
             messages=messages,
         )
         if response.stop_reason != "tool_use":
@@ -106,10 +95,14 @@ def ask(question: Question):
         messages.append({"role": "assistant", "content": response.content})
         results = []
         for block in response.content:
-            if block.type == "tool_use" and block.name == "price":
-                result = price(block.input["package"], block.input["plan"])
-                print("price tool:", block.input, "->", result)
-                results.append({"type": "tool_result", "tool_use_id": block.id, "content": str(result)})
+            if block.type == "tool_use":
+                result = await app.state.session.call_tool(block.name, block.input)
+                results.append({
+                    "type": "tool_result",
+                    "tool_use_id": block.id,
+                    "content": result.content[0].text,
+                    "is_error": result.is_error,
+                })
         messages.append({"role": "user", "content": results})
 
     answer = ""
