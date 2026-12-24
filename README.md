@@ -4,12 +4,14 @@ Answers customer questions at a car wash register. A FastAPI app sends the quest
 
 **Live demo:** https://carwash-assistant.cloud.run (if nobody has used it in a while, the first load can take a few seconds)
 
+Built while learning LLM apps, with Claude as a tutor. Claude wrote the chat page.
+
 Personal project, not affiliated with Waterway.
 
 ## What it does
 
 - Answers from a knowledge file of packages, prices and rules
-- Uses a price tool so Claude looks up exact prices instead of guessing
+- Uses a price tool from its own MCP server (`server.py`), so Claude looks up exact prices instead of guessing
 - Remembers the conversation, so follow-up questions work
 - Limits the demo to 30 questions a day so bots can't use it up
 
