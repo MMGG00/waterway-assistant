@@ -33,8 +33,7 @@ server = StdioServerParameters(
 )
 
 with psycopg.connect(DATABASE_URL) as conn:
-    conn.execute("CREATE TABLE IF NOT EXISTS chats (id SERIAL PRIMARY KEY, question TEXT, answer TEXT)")
-    conn.execute("ALTER TABLE chats ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now()")
+    conn.execute("CREATE TABLE IF NOT EXISTS chats (id SERIAL PRIMARY KEY, question TEXT, answer TEXT, created_at TIMESTAMPTZ DEFAULT now())")
 
 
 @asynccontextmanager
